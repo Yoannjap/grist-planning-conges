@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Planning des Congés</title>
+    <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 10px;
+            background-color: #fff;
+            font-size: 12px;
+        }
+        .header-controls {
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        select, button { padding: 5px; font-size: 14px; }
+        
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            table-layout: fixed;
+        }
+        th, td {
+            border: 1px solid #000;
+            text-align: center;
+            vertical-align: middle;
+            height: 25px;
+            overflow: hidden;
+        }
+        th { background-color: #e0e0e0; font-weight: bold; }
+        .agent-col { width: 150px; text-align: left; padding-left: 5px; background-color: #d9d9d9; font-weight: bold; }
+        .day-col { width: 30px; }
+        
+        /* Couleurs inspirées de votre image */
+        .type-CA { background-color: #00FFFF; color: black; font-weight: bold; } /* Congé Annuel */
+        .type-RTT { background-color: #CCFFCC; color: black; font-weight: bold; } /* RTT */
+        .type-TL { background-color: #FFFF00; color: black; font-weight: bold; } /* Télétravail */
+        .type-FE { background-color: #FF0000; color: white; font-weight: bold; } /* Férié */
+        .type-HS { background-color: #00B0F0; color: white; font-weight: bold; } /* Hors Saison */
+        .type-CM { background-color: #FF99CC; color: black; font-weight: bold; } /* Maternité */
+        .type-MA { background-color: #92D050; color: black; font-weight: bold; } /* Maladie */
+        
+        /* Week-ends */
+        .weekend { background: repeating-linear-gradient(45deg, #f0f0f0, #f0f0f0 5px, #d9d9d9 5px, #d9d9d9 10px); color: #888; font-size: 10px;}
+    </style>
+</head>
+<body>
+
+    <div class="header-controls">
+        <label for="month-select"><strong>Mois :</strong></label>
+        <input type="month" id="month-select">
+    </div>
+
+    <div id="calendar-container"></div>
+
+    <script>
+        let currentRecords = [];
+
+        // Initialiser Grist
+        grist.ready({
+            requiredAccess: 'read table',
+            columns: [
+                { name: "Agent", type: "Text", title: "Nom de l'agent" },
+                { name: "Date", type: "Date", title: "Date du congé" },
+                { name: "Type", type: "Text", title: "Type de congé (CA, RTT, TL...)" }
+            ]
+        });
+
+        // Écouter les données envoyées par Grist
+        grist.onRecords(function(records, mappings) {
+            currentRecords = grist.mapColumnNames(records, mappings);
+            if (currentRecords.length > 0) {
+                // Par défaut, on se place sur le mois du premier enregistrement trouvé
+                if(!document.getElementById('month-select').value) {
+                    const firstDate = new Date(currentRecords[0].Date);
+                    if(!isNaN(firstDate)) {
+                        const yyyy = firstDate.getFullYear();
+                        const mm = String(firstDate.getMonth() + 1).padStart(2, '0');
+                        document.getElementById('month-select').value = `${yyyy}-${mm}`;
+                    }
+                }
+            }
+            renderCalendar();
+        });
+
+        document.getElementById('month-select').addEventListener('change', renderCalendar);
+
+        function renderCalendar() {
+            const monthVal = document.getElementById('month-select').value;
+            if (!monthVal) return;
+
+            const [year, month] = monthVal.split('-').map(Number);
+            const daysInMonth = new Date(year, month, 0).getDate();
+            
+            // Extraire la liste unique des agents
+            const agentsSet = new Set();
+            currentRecords.forEach(r => {
+                if(r.Agent) agentsSet.add(r.Agent);
+            });
+            const agents = Array.from(agentsSet).sort();
+
+            // Créer la structure du tableau HTML
+            let html = `<table><thead><tr><th class="agent-col">Agents</th>`;
+            
+            // En-têtes des jours
+            for (let d = 1; d <= daysInMonth; d++) {
+                const dateObj = new Date(year, month - 1, d);
+                const dayOfWeek = dateObj.getDay(); // 0 = Dimanche, 6 = Samedi
+                const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
+                const cssClass = isWeekend ? "day-col weekend" : "day-col";
+                html += `<th class="${cssClass}">${d}</th>`;
+            }
+            html += `</tr></thead><tbody>`;
+
+            // Lignes des agents
+            agents.forEach(agent => {
+                html += `<tr><td class="agent-col">${agent}</td>`;
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const currentDateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                    const dateObj = new Date(year, month - 1, d);
+                    const dayOfWeek = dateObj.getDay();
+                    const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
+                    
+                    // Chercher s'il y a un congé pour cet agent à cette date
+                    const conge = currentRecords.find(r => r.Agent === agent && r.Date && r.Date.startsWith(currentDateStr));
+                    
+                    if (conge) {
+                        const typeCode = conge.Type ? conge.Type.trim().toUpperCase() : '';
+                        html += `<td class="type-${typeCode}" title="${typeCode}">${typeCode}</td>`;
+                    } else {
+                        if (isWeekend) {
+                            html += `<td class="weekend">RH</td>`;
+                        } else {
+                            html += `<td></td>`;
+                        }
+                    }
+                }
+                html += `</tr>`;
+            });
+
+            html += `</tbody></table>`;
+            document.getElementById('calendar-container').innerHTML = html;
+        }
+    </script>
+</body>
+</html>
